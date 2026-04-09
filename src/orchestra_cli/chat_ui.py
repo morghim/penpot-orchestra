@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from rich.console import Console, RenderableType
@@ -15,7 +16,16 @@ from rich.text import Text
 
 from orchestra_config import AgentConfig, AppConfig
 
+from .learn_penpot_kb import LEARN_PENPOT_KB_TURN_QUERY
 from .live_format import format_live_event_line
+
+
+@dataclass(frozen=True, slots=True)
+class SlashCommandResult:
+    """Outcome of handling a chat line (slash commands or passthrough)."""
+
+    action: Literal["exit", "continue_turn", "run_query"]
+    turn_query: str | None = None
 
 
 def print_chat_welcome(
@@ -32,7 +42,8 @@ def print_chat_welcome(
         console.print(f"Created new session: {session_id}")
     console.print(
         f"Orchestra chat started. Session: {session_id}. "
-        "[dim]exit · quit · /help · /clear · /session · /agents · /last · /mission[/]"
+        "[dim]exit · quit · /help · /clear · /session · /agents · /last · /mission · "
+        "/learn-penpot[/]"
     )
     meta = Table.grid(padding=(0, 2))
     meta.add_column(style="dim", justify="right")
@@ -111,6 +122,9 @@ def print_chat_help(console: Console) -> None:
             "  [cyan]/agents[/]  Agents table ([cyan]/agents id[/] for allowed tools)\n"
             "  [cyan]/last[/]    Human-readable trace for the last completed turn\n"
             "  [cyan]/mission[/] Mission status; see [cyan]/mission help[/]\n"
+            "  [cyan]/learn-penpot[/] Analyze the open Penpot file and record structured KB "
+            "chunks (RAG); needs [cyan]rag.allow_kb_writes[/], [cyan]project_kb_record[/] on "
+            "agents, and usually [cyan]--allow-write[/] for exports\n"
             "  [cyan]/exit[/]    Same as exit or quit\n"
             "\n[dim]Flags:[/] [cyan]--listen/--no-listen[/] live stream (default: on) · "
             "[cyan]--trace[/] JSON trace after each reply",
@@ -252,7 +266,8 @@ def print_agents_overview(
         table.add_row(mark, agent.id, agent.role.value, tools_cell, agent.description)
     console.print(table)
     console.print(
-        "[dim]Tip:[/] [cyan]/agents[/] [italic]id[/] lists all [bold]allowed_tools[/] for one agent.",
+        "[dim]Tip:[/] [cyan]/agents[/] [italic]id[/] lists all [bold]allowed_tools[/] "
+        "for one agent.",
     )
 
 
@@ -329,25 +344,25 @@ def process_slash_command(
     auto_approve: bool | None = None,
     live_listen: bool | None = None,
     last_turn_trace: list[dict[str, Any]] | None = None,
-) -> Literal["exit", "continue_turn", "run_query"]:
+) -> SlashCommandResult:
     """Handle leading-slash input. Returns how the REPL should proceed."""
     text = raw.strip()
     if not text.startswith("/"):
-        return "run_query"
+        return SlashCommandResult(action="run_query")
     parts = text.split(maxsplit=1)
     cmd = parts[0].lower()
     if cmd in {"/exit", "/quit"}:
-        return "exit"
+        return SlashCommandResult(action="exit")
     if cmd == "/help":
         print_chat_help(console)
-        return "continue_turn"
+        return SlashCommandResult(action="continue_turn")
     if cmd == "/clear":
         console.clear()
         console.print(
             "[dim]Screen cleared.[/] "
             f"Session [bold]{session_id}[/] · [cyan]/session[/] · [cyan]/help[/]"
         )
-        return "continue_turn"
+        return SlashCommandResult(action="continue_turn")
     if cmd == "/session":
         print_session_info(
             console,
@@ -361,15 +376,15 @@ def process_slash_command(
             auto_approve=auto_approve,
             live_listen=live_listen,
         )
-        return "continue_turn"
+        return SlashCommandResult(action="continue_turn")
     if cmd == "/last":
         print_last_turn_summary(console, last_turn_trace)
-        return "continue_turn"
+        return SlashCommandResult(action="continue_turn")
     if cmd == "/agents":
         rest_ag = (parts[1] if len(parts) > 1 else "").strip()
         if not rest_ag:
             print_agents_overview(console, config, active_agent_id=active_agent_id)
-            return "continue_turn"
+            return SlashCommandResult(action="continue_turn")
         want_id = rest_ag.split()[0]
         found = next((a for a in config.agents if a.id == want_id), None)
         if found is None:
@@ -379,7 +394,32 @@ def process_slash_command(
             )
         else:
             print_agent_tools_detail(console, found)
-        return "continue_turn"
+        return SlashCommandResult(action="continue_turn")
+    if cmd in {"/learn-penpot", "/penpot-learn"}:
+        if not config.rag.allow_kb_writes:
+            console.print(
+                "[yellow]rag.allow_kb_writes is false[/] — enable it in config.json so "
+                "`project_kb_record` can append chunks; the agent will still analyze and may "
+                "emit JSON for manual merge.",
+            )
+        director = next(
+            (a for a in config.agents if a.id == config.director_agent_id),
+            None,
+        )
+        tools = director.allowed_tools if director else []
+        if "project_kb_record" not in tools and "*" not in tools:
+            console.print(
+                "[yellow]Director agent[/] [bold]"
+                f"{config.director_agent_id}[/] has no [cyan]project_kb_record[/] tool — "
+                "add it to [cyan]allowed_tools[/] for automatic KB writes.",
+            )
+        console.print(
+            "[dim]Running deep Penpot → KB learning turn (structured chunks + visual notes)…[/]",
+        )
+        return SlashCommandResult(
+            action="run_query",
+            turn_query=LEARN_PENPOT_KB_TURN_QUERY,
+        )
     if cmd == "/mission":
         from orchestra_mission import (
             block_mission,
@@ -399,17 +439,17 @@ def process_slash_command(
                 metadata=metadata,
                 pending_approval_count=pending_approval_count,
             )
-            return "continue_turn"
+            return SlashCommandResult(action="continue_turn")
         if rest.lower() == "help":
             print_mission_help(console)
-            return "continue_turn"
+            return SlashCommandResult(action="continue_turn")
         head, _, tail = rest.partition(" ")
         sub = head.lower()
         arg = tail.strip()
         if sub == "start":
             if not config.mission.enabled:
                 console.print("[red]Enable mission.enabled in config.json first.[/]")
-                return "continue_turn"
+                return SlashCommandResult(action="continue_turn")
             if "|" in arg:
                 title, _, obj = arg.partition("|")
                 title, obj = title.strip(), obj.strip()
@@ -418,7 +458,7 @@ def process_slash_command(
                 obj = ""
             if not title:
                 console.print("[red]Usage:[/] /mission start Title [| objective]")
-                return "continue_turn"
+                return SlashCommandResult(action="continue_turn")
             start_mission(
                 metadata,
                 title=title,
@@ -428,7 +468,7 @@ def process_slash_command(
             )
             on_persist()
             console.print(f"[green]Mission started:[/] {title}")
-            return "continue_turn"
+            return SlashCommandResult(action="continue_turn")
         if sub == "complete":
             m = complete_mission(metadata)
             if m is None:
@@ -436,7 +476,7 @@ def process_slash_command(
             else:
                 on_persist()
                 console.print("[green]Mission marked completed.[/]")
-            return "continue_turn"
+            return SlashCommandResult(action="continue_turn")
         if sub == "cancel":
             m = cancel_mission(metadata)
             if m is None:
@@ -444,7 +484,7 @@ def process_slash_command(
             else:
                 on_persist()
                 console.print("[yellow]Mission cancelled.[/]")
-            return "continue_turn"
+            return SlashCommandResult(action="continue_turn")
         if sub == "block":
             m = block_mission(metadata, reason=arg)
             if m is None:
@@ -452,14 +492,14 @@ def process_slash_command(
             else:
                 on_persist()
                 console.print("[yellow]Mission blocked.[/]")
-            return "continue_turn"
+            return SlashCommandResult(action="continue_turn")
         if sub == "step":
             bits = arg.split(maxsplit=2)
             if len(bits) < 2:
                 console.print(
                     "[red]Usage:[/] /mission step done|block|skip step_id [reason]",
                 )
-                return "continue_turn"
+                return SlashCommandResult(action="continue_turn")
             op_raw, sid, reason = bits[0], bits[1], bits[2] if len(bits) > 2 else ""
             op = op_raw.lower()
             mapping = {
@@ -469,38 +509,38 @@ def process_slash_command(
             }
             if op not in mapping:
                 console.print("[red]step op must be done, block, or skip.[/]")
-                return "continue_turn"
+                return SlashCommandResult(action="continue_turn")
             updated = set_step_status(metadata, sid, mapping[op], reason=reason)
             if updated is None:
                 console.print("[red]No mission or unknown step id.[/]")
             else:
                 on_persist()
                 console.print(f"[green]Step {sid} → {mapping[op].value}[/]")
-            return "continue_turn"
+            return SlashCommandResult(action="continue_turn")
         if sub == "auto":
             if arg.lower() in {"off", "none", "0", ""}:
                 set_mission_auto_max_override(metadata, None)
                 on_persist()
                 console.print("[dim]Cleared mission auto max override.[/]")
-                return "continue_turn"
+                return SlashCommandResult(action="continue_turn")
             try:
                 n = int(arg.split()[0])
             except (ValueError, IndexError):
                 console.print("[red]Usage:[/] /mission auto N | off")
-                return "continue_turn"
+                return SlashCommandResult(action="continue_turn")
             if n <= 0:
                 set_mission_auto_max_override(metadata, None)
             else:
                 set_mission_auto_max_override(metadata, n)
             on_persist()
             console.print(f"[green]Mission auto max override =[/] {n if n > 0 else 'off'}")
-            return "continue_turn"
+            return SlashCommandResult(action="continue_turn")
         console.print(f"[red]Unknown /mission subcommand:[/] {sub}. Try /mission help.")
-        return "continue_turn"
+        return SlashCommandResult(action="continue_turn")
     console.print(
         Panel(
             f"Unknown command [bold]{cmd}[/]. Try [cyan]/help[/].",
             border_style="red",
         ),
     )
-    return "continue_turn"
+    return SlashCommandResult(action="continue_turn")

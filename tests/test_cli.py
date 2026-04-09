@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -462,13 +463,23 @@ def test_init_interactive_reprompts_invalid_host(tmp_path) -> None:  # type: ign
     assert len(generated["agents"]) == 1
 
 
-def test_kb_build_command() -> None:
+def test_kb_build_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    shutil.copy(
+        Path(__file__).resolve().parents[1] / "config.example.json",
+        tmp_path / "config.json",
+    )
     result = runner.invoke(app, ["kb-build", "penpot", "docs", "path tool", "bezier"])
     assert result.exit_code == 0
     assert "Indexed chunks: 2" in result.output
 
 
-def test_kb_search_command() -> None:
+def test_kb_search_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    shutil.copy(
+        Path(__file__).resolve().parents[1] / "config.example.json",
+        tmp_path / "config.json",
+    )
     runner.invoke(app, ["kb-build", "penpot", "docs", "path tool"])
     result = runner.invoke(app, ["kb-search", "penpot", "path", "--limit", "5"])
     assert result.exit_code == 0

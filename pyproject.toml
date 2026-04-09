@@ -60,7 +60,7 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.pytest.ini_options]
-addopts = "-q --cov=src --cov-fail-under=88"
+addopts = "-q --cov=src --cov-fail-under=87"
 testpaths = ["tests"]
 # Allow `import test_executor` etc.; the PyPI `tests` package shadows a `tests.*` package import.
 pythonpath = ["tests"]

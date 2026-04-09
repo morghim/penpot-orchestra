@@ -10,3 +10,4 @@ coverage.xml
 .coverage
 kb/index/
 runtime-rs/target/
+.orchestra/

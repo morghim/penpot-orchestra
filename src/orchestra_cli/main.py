@@ -68,8 +68,8 @@ from .chat_ui import (
     process_slash_command,
     prompt_user_message,
 )
-from .live_format import format_live_event_line
 from .kb_commands import kb_app
+from .live_format import format_live_event_line
 from .mission_commands import mission_app
 
 app = typer.Typer(help="Penpot Orchestra CLI")
@@ -932,22 +932,27 @@ def chat(
                 live_listen=listen,
                 last_turn_trace=last_turn_trace or None,
             )
-            if slash == "exit":
+            if slash.action == "exit":
                 console.print("[dim]Chat ended.[/]")
                 break
-            if slash == "continue_turn":
+            if slash.action == "continue_turn":
                 continue
 
+            turn_query = slash.turn_query or query
             print_user_message(console, query)
+            if slash.turn_query is not None:
+                console.print(
+                    "[dim]Running expanded slash-command instructions for this turn.[/]",
+                )
             if listen:
-                result, active_trace = context.run_turn(query)
+                result, active_trace = context.run_turn(turn_query)
             else:
                 with console.status(
                     "[bold magenta]Orchestra[/] is working…",
                     spinner="dots12",
                     spinner_style="magenta",
                 ):
-                    result, active_trace = context.run_turn(query)
+                    result, active_trace = context.run_turn(turn_query)
             last_turn_trace = active_trace
             print_assistant_message(
                 console,

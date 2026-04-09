@@ -326,6 +326,94 @@ def test_mission_cli_start_disabled(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert r.exit_code != 0
 
 
+def test_slash_passthrough_and_exit() -> None:
+    cfg = load_config_from_dict(_mcfg())
+    console = Console(file=StringIO(), width=80)
+    passthrough = process_slash_command(
+        console,
+        "plain user text",
+        session_id="s",
+        active_agent_id="director",
+        config=cfg,
+        metadata={},
+        on_persist=lambda: None,
+    )
+    assert passthrough.action == "run_query"
+    assert passthrough.turn_query is None
+    exiting = process_slash_command(
+        console,
+        "/exit",
+        session_id="s",
+        active_agent_id="director",
+        config=cfg,
+        metadata={},
+        on_persist=lambda: None,
+    )
+    assert exiting.action == "exit"
+
+
+def test_slash_unknown_command() -> None:
+    cfg = load_config_from_dict(_mcfg())
+    console = Console(file=StringIO(), width=80)
+    unknown = process_slash_command(
+        console,
+        "/not-a-real-orchestra-command",
+        session_id="s",
+        active_agent_id="director",
+        config=cfg,
+        metadata={},
+        on_persist=lambda: None,
+    )
+    assert unknown.action == "continue_turn"
+
+
+def test_chat_learn_penpot_slash() -> None:
+    cfg = load_config_from_dict(_mcfg())
+    console = Console(file=StringIO(), width=80)
+    out = process_slash_command(
+        console,
+        "/learn-penpot",
+        session_id="s",
+        active_agent_id="director",
+        config=cfg,
+        metadata={},
+        on_persist=lambda: None,
+    )
+    assert out.action == "run_query"
+    assert out.turn_query is not None
+    assert "Penpot project learning" in out.turn_query
+    alias = process_slash_command(
+        console,
+        "/penpot-learn",
+        session_id="s",
+        active_agent_id="director",
+        config=cfg,
+        metadata={},
+        on_persist=lambda: None,
+    )
+    assert alias.turn_query == out.turn_query
+
+
+def test_chat_learn_penpot_slash_kb_ready_config() -> None:
+    """Exercise /learn-penpot when KB write warnings are not emitted."""
+    m = _mcfg()
+    m["rag"] = {"allow_kb_writes": True, "kb_write_namespaces": ["project-context"]}
+    m["agents"][0]["allowed_tools"] = ["project_kb_record"]
+    cfg = load_config_from_dict(m)
+    console = Console(file=StringIO(), width=80)
+    out = process_slash_command(
+        console,
+        "/learn-penpot",
+        session_id="s",
+        active_agent_id="director",
+        config=cfg,
+        metadata={},
+        on_persist=lambda: None,
+    )
+    assert out.action == "run_query"
+    assert out.turn_query is not None
+
+
 def test_chat_mission_slash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     cfg = load_config_from_dict(_mcfg())
     buf = StringIO()
@@ -345,7 +433,7 @@ def test_chat_mission_slash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
             config=cfg,
             metadata=meta,
             on_persist=persist,
-        )
+        ).action
         == "continue_turn"
     )
     process_slash_command(
