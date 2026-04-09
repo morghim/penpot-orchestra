@@ -23,7 +23,9 @@
     "kb_root": "kb",
     "retrieval": "lexical_only",
     "allow_kb_writes": false,
-    "kb_write_namespaces": ["project-context"]
+    "kb_write_namespaces": ["project-context"],
+    "penpot_learn_agent_id": "penpot-kb-learner",
+    "penpot_learn_validate_agent_id": "penpot-kb-validator"
   },
   "acp_enabled": true,
   "agent_cli_backend": "cursor",
@@ -57,6 +59,37 @@
         "project_context_search"
       ],
       "can_delegate": true
+    },
+    {
+      "id": "penpot-kb-learner",
+      "description": "Ingests the open Penpot file into RAG via structured KB chunks.",
+      "system_prompt": "__orchestra_penpot_kb_learner__",
+      "allowed_tools": [
+        "get-current-page",
+        "get-selected-shapes",
+        "export-shape",
+        "project_kb_record",
+        "project_context_search",
+        "penpot_kb_search",
+        "design_styles_search"
+      ],
+      "can_delegate": false,
+      "role": "general"
+    },
+    {
+      "id": "penpot-kb-validator",
+      "description": "Audits learned KB content against live Penpot in the same chat session.",
+      "system_prompt": "__orchestra_penpot_kb_validator__",
+      "allowed_tools": [
+        "project_context_search",
+        "penpot_kb_search",
+        "design_styles_search",
+        "get-current-page",
+        "get-selected-shapes",
+        "export-shape"
+      ],
+      "can_delegate": false,
+      "role": "general"
     }
   ],
   "director_agent_id": "director",

@@ -944,6 +944,10 @@ def chat(
                 console.print(
                     "[dim]Running expanded slash-command instructions for this turn.[/]",
                 )
+            if slash.entry_agent_id:
+                context.state.metadata["orchestra_entry_agent_id"] = slash.entry_agent_id
+            else:
+                context.state.metadata.pop("orchestra_entry_agent_id", None)
             if listen:
                 result, active_trace = context.run_turn(turn_query)
             else:

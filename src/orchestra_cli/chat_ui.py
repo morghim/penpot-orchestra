@@ -16,7 +16,12 @@ from rich.text import Text
 
 from orchestra_config import AgentConfig, AppConfig
 
-from .learn_penpot_kb import LEARN_PENPOT_KB_TURN_QUERY
+from .learn_penpot_kb import (
+    LEARN_PENPOT_KB_TURN_QUERY,
+    LEARN_SPECIALIST_KICKOFF,
+    VALIDATE_PENPOT_KB_TURN_QUERY,
+    VALIDATE_SPECIALIST_KICKOFF,
+)
 from .live_format import format_live_event_line
 
 
@@ -26,6 +31,14 @@ class SlashCommandResult:
 
     action: Literal["exit", "continue_turn", "run_query"]
     turn_query: str | None = None
+    entry_agent_id: str | None = None
+
+
+def _agent_by_id(config: AppConfig, agent_id: str) -> AgentConfig | None:
+    aid = agent_id.strip()
+    if not aid:
+        return None
+    return next((a for a in config.agents if a.id == aid), None)
 
 
 def print_chat_welcome(
@@ -43,7 +56,7 @@ def print_chat_welcome(
     console.print(
         f"Orchestra chat started. Session: {session_id}. "
         "[dim]exit · quit · /help · /clear · /session · /agents · /last · /mission · "
-        "/learn-penpot[/]"
+        "/learn-penpot · /validate-penpot-learn[/]"
     )
     meta = Table.grid(padding=(0, 2))
     meta.add_column(style="dim", justify="right")
@@ -122,9 +135,10 @@ def print_chat_help(console: Console) -> None:
             "  [cyan]/agents[/]  Agents table ([cyan]/agents id[/] for allowed tools)\n"
             "  [cyan]/last[/]    Human-readable trace for the last completed turn\n"
             "  [cyan]/mission[/] Mission status; see [cyan]/mission help[/]\n"
-            "  [cyan]/learn-penpot[/] Analyze the open Penpot file and record structured KB "
-            "chunks (RAG); needs [cyan]rag.allow_kb_writes[/], [cyan]project_kb_record[/] on "
-            "agents, and usually [cyan]--allow-write[/] for exports\n"
+            "  [cyan]/learn-penpot[/] Record structured KB chunks from the open Penpot file; "
+            "optional [cyan]rag.penpot_learn_agent_id[/] for a dedicated learner agent\n"
+            "  [cyan]/validate-penpot-learn[/] Audit learn quality vs live Penpot in this "
+            "session; optional [cyan]rag.penpot_learn_validate_agent_id[/]\n"
             "  [cyan]/exit[/]    Same as exit or quit\n"
             "\n[dim]Flags:[/] [cyan]--listen/--no-listen[/] live stream (default: on) · "
             "[cyan]--trace[/] JSON trace after each reply",
@@ -396,29 +410,82 @@ def process_slash_command(
             print_agent_tools_detail(console, found)
         return SlashCommandResult(action="continue_turn")
     if cmd in {"/learn-penpot", "/penpot-learn"}:
+        learn_id = config.rag.penpot_learn_agent_id.strip()
+        specialist = _agent_by_id(config, learn_id) if learn_id else None
+        entry: str | None = None
+        if learn_id and specialist is None:
+            console.print(
+                "[red]rag.penpot_learn_agent_id[/] does not match any agent — "
+                "check [cyan]config.json[/]. Using director-sized learn prompt instead.",
+            )
+            turn_query = LEARN_PENPOT_KB_TURN_QUERY
+        elif specialist is not None:
+            turn_query = LEARN_SPECIALIST_KICKOFF
+            entry = learn_id
+            tools_sp = specialist.allowed_tools
+            if "project_kb_record" not in tools_sp and "*" not in tools_sp:
+                console.print(
+                    "[yellow]Learn agent[/] [bold]"
+                    f"{specialist.id}[/] has no [cyan]project_kb_record[/] — "
+                    "KB auto-append will fail unless you add the tool.",
+                )
+        else:
+            turn_query = LEARN_PENPOT_KB_TURN_QUERY
+
         if not config.rag.allow_kb_writes:
             console.print(
-                "[yellow]rag.allow_kb_writes is false[/] — enable it in config.json so "
-                "`project_kb_record` can append chunks; the agent will still analyze and may "
-                "emit JSON for manual merge.",
+                "[yellow]rag.allow_kb_writes is false[/] — enable it so `project_kb_record` "
+                "can append chunks; the model may still emit JSON for manual merge.",
             )
-        director = next(
-            (a for a in config.agents if a.id == config.director_agent_id),
-            None,
-        )
-        tools = director.allowed_tools if director else []
-        if "project_kb_record" not in tools and "*" not in tools:
-            console.print(
-                "[yellow]Director agent[/] [bold]"
-                f"{config.director_agent_id}[/] has no [cyan]project_kb_record[/] tool — "
-                "add it to [cyan]allowed_tools[/] for automatic KB writes.",
+        if specialist is None:
+            director = next(
+                (a for a in config.agents if a.id == config.director_agent_id),
+                None,
             )
+            tools = director.allowed_tools if director else []
+            if "project_kb_record" not in tools and "*" not in tools:
+                console.print(
+                    "[yellow]Director agent[/] [bold]"
+                    f"{config.director_agent_id}[/] has no [cyan]project_kb_record[/] tool — "
+                    "add it to [cyan]allowed_tools[/] for automatic KB writes.",
+                )
         console.print(
-            "[dim]Running deep Penpot → KB learning turn (structured chunks + visual notes)…[/]",
+            "[dim]Running Penpot → KB learning turn (structured chunks + visual notes)…[/]",
         )
         return SlashCommandResult(
             action="run_query",
-            turn_query=LEARN_PENPOT_KB_TURN_QUERY,
+            turn_query=turn_query,
+            entry_agent_id=entry,
+        )
+    if cmd in {"/validate-penpot-learn", "/learn-penpot-validate"}:
+        val_id = config.rag.penpot_learn_validate_agent_id.strip()
+        validator = _agent_by_id(config, val_id) if val_id else None
+        vent: str | None = None
+        if val_id and validator is None:
+            console.print(
+                "[red]rag.penpot_learn_validate_agent_id[/] does not match any agent — "
+                "using the built-in validate prompt on the director instead.",
+            )
+            vquery = VALIDATE_PENPOT_KB_TURN_QUERY
+        elif validator is not None:
+            vquery = VALIDATE_SPECIALIST_KICKOFF
+            vent = val_id
+            vt = validator.allowed_tools
+            if "project_context_search" not in vt and "*" not in vt:
+                console.print(
+                    "[yellow]Validate agent[/] [bold]"
+                    f"{validator.id}[/] has no [cyan]project_context_search[/] — "
+                    "validation will be weaker without RAG reads.",
+                )
+        else:
+            vquery = VALIDATE_PENPOT_KB_TURN_QUERY
+        console.print(
+            "[dim]Validating Penpot KB learning for this session (RAG + live canvas)…[/]",
+        )
+        return SlashCommandResult(
+            action="run_query",
+            turn_query=vquery,
+            entry_agent_id=vent,
         )
     if cmd == "/mission":
         from orchestra_mission import (

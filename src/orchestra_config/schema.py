@@ -218,6 +218,19 @@ class RagConfig(BaseModel):
     kb_write_max_chunks_per_call: int = Field(default=32, ge=1, le=200)
     kb_write_max_chars_per_chunk: int = Field(default=32_000, ge=256, le=500_000)
     kb_write_max_total_chars: int = Field(default=200_000, ge=1024, le=2_000_000)
+    penpot_learn_agent_id: str = Field(
+        default="",
+        description=(
+            "When set, /learn-penpot runs as this agent id (must exist in agents) instead of "
+            "the director for that turn."
+        ),
+    )
+    penpot_learn_validate_agent_id: str = Field(
+        default="",
+        description=(
+            "When set, /validate-penpot-learn runs as this agent id for that turn."
+        ),
+    )
 
     @field_validator("kb_write_namespaces")
     @classmethod
@@ -304,6 +317,35 @@ class AppConfig(BaseModel):
         return self
 
 
+def _expand_builtin_kb_prompts(cfg: AppConfig) -> AppConfig:
+    """Replace marker system_prompt values with full builtin learner/validator text."""
+    from .kb_builtin_prompts import (
+        BUILTIN_LEARNER_MARKER,
+        BUILTIN_VALIDATOR_MARKER,
+        PENPOT_KB_LEARNER_SYSTEM,
+        PENPOT_KB_VALIDATOR_SYSTEM,
+    )
+
+    changed = False
+    agents: list[AgentConfig] = []
+    for agent in cfg.agents:
+        sp = agent.system_prompt.strip()
+        if sp == BUILTIN_LEARNER_MARKER:
+            agents.append(agent.model_copy(update={"system_prompt": PENPOT_KB_LEARNER_SYSTEM}))
+            changed = True
+        elif sp == BUILTIN_VALIDATOR_MARKER:
+            agents.append(
+                agent.model_copy(update={"system_prompt": PENPOT_KB_VALIDATOR_SYSTEM}),
+            )
+            changed = True
+        else:
+            agents.append(agent)
+    if not changed:
+        return cfg
+    return cfg.model_copy(update={"agents": agents})
+
+
 def load_config_from_dict(raw: dict) -> AppConfig:
     """Validate and load config from a plain dictionary."""
-    return AppConfig.model_validate(raw)
+    cfg = AppConfig.model_validate(raw)
+    return _expand_builtin_kb_prompts(cfg)

@@ -12,6 +12,11 @@ from test_executor import FakeTransport
 from typer.testing import CliRunner
 
 from orchestra_cli.chat_ui import process_slash_command
+from orchestra_cli.learn_penpot_kb import (
+    LEARN_SPECIALIST_KICKOFF,
+    VALIDATE_PENPOT_KB_TURN_QUERY,
+    VALIDATE_SPECIALIST_KICKOFF,
+)
 from orchestra_cli.main import _execute_turn, _RuntimeContext
 from orchestra_cli.mission_commands import mission_app
 from orchestra_config import load_config_from_dict
@@ -392,6 +397,93 @@ def test_chat_learn_penpot_slash() -> None:
         on_persist=lambda: None,
     )
     assert alias.turn_query == out.turn_query
+
+
+def test_chat_validate_penpot_learn_slash() -> None:
+    cfg = load_config_from_dict(_mcfg())
+    console = Console(file=StringIO(), width=80)
+    out = process_slash_command(
+        console,
+        "/validate-penpot-learn",
+        session_id="s",
+        active_agent_id="director",
+        config=cfg,
+        metadata={},
+        on_persist=lambda: None,
+    )
+    assert out.action == "run_query"
+    assert out.turn_query == VALIDATE_PENPOT_KB_TURN_QUERY
+    assert out.entry_agent_id is None
+    alias = process_slash_command(
+        console,
+        "/learn-penpot-validate",
+        session_id="s",
+        active_agent_id="director",
+        config=cfg,
+        metadata={},
+        on_persist=lambda: None,
+    )
+    assert alias.turn_query == out.turn_query
+
+
+def test_chat_validate_with_specialist_config() -> None:
+    m = _mcfg()
+    m["agents"].append(
+        {
+            "id": "penpot-kb-validator",
+            "description": "v",
+            "system_prompt": "sp",
+            "allowed_tools": ["project_context_search"],
+        },
+    )
+    m["rag"] = {
+        "allow_kb_writes": False,
+        "kb_write_namespaces": ["project-context"],
+        "penpot_learn_validate_agent_id": "penpot-kb-validator",
+    }
+    cfg = load_config_from_dict(m)
+    console = Console(file=StringIO(), width=80)
+    out = process_slash_command(
+        console,
+        "/validate-penpot-learn",
+        session_id="s",
+        active_agent_id="director",
+        config=cfg,
+        metadata={},
+        on_persist=lambda: None,
+    )
+    assert out.entry_agent_id == "penpot-kb-validator"
+    assert out.turn_query == VALIDATE_SPECIALIST_KICKOFF
+
+
+def test_chat_learn_with_specialist_config() -> None:
+    m = _mcfg()
+    m["agents"].append(
+        {
+            "id": "penpot-kb-learner",
+            "description": "l",
+            "system_prompt": "sp",
+            "allowed_tools": ["project_kb_record"],
+        },
+    )
+    m["rag"] = {
+        "allow_kb_writes": True,
+        "kb_write_namespaces": ["project-context"],
+        "penpot_learn_agent_id": "penpot-kb-learner",
+    }
+    cfg = load_config_from_dict(m)
+    console = Console(file=StringIO(), width=80)
+    out = process_slash_command(
+        console,
+        "/learn-penpot",
+        session_id="s",
+        active_agent_id="director",
+        config=cfg,
+        metadata={},
+        on_persist=lambda: None,
+    )
+    assert out.entry_agent_id == "penpot-kb-learner"
+    assert out.turn_query == LEARN_SPECIALIST_KICKOFF
 
 
 def test_chat_learn_penpot_slash_kb_ready_config() -> None:

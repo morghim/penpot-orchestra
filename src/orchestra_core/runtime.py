@@ -56,6 +56,11 @@ class AgentRuntime:
 
     def _entry_agent_id(self, state: AgentState) -> str:
         """Executor that receives the user message for this turn."""
+        raw_override = state.metadata.get("orchestra_entry_agent_id")
+        if isinstance(raw_override, str):
+            oid = raw_override.strip()
+            if oid and oid in self.executors:
+                return oid
         if self.config.orchestrate_via_director:
             return self.config.director_agent_id
         return state.active_agent_id
@@ -67,9 +72,12 @@ class AgentRuntime:
             self._assert_agent_available(self.config.director_agent_id)
         state.metadata.pop("handoff_depth", None)
         state.messages.append(Message(role=MessageRole.user, content=user_query))
-        result = self._run_with_handoff_policy(user_query, state)
-        state.messages.append(Message(role=MessageRole.assistant, content=result))
-        return result
+        try:
+            result = self._run_with_handoff_policy(user_query, state)
+            state.messages.append(Message(role=MessageRole.assistant, content=result))
+            return result
+        finally:
+            state.metadata.pop("orchestra_entry_agent_id", None)
 
     def _run_with_handoff_policy(self, user_query: str, state: AgentState) -> str:
         role_by_agent = {agent.id: AgentRole(agent.role.value) for agent in self.config.agents}

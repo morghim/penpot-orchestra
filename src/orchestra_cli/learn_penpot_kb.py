@@ -1,8 +1,25 @@
-"""Expanded user prompt for the `/learn-penpot` chat command."""
+"""User-turn prompts for Penpot KB learn / validate slash commands."""
 
 from __future__ import annotations
 
-# Turn body substituted when the user runs `/learn-penpot` in `orchestra chat`.
+# Short kickoff when `rag.penpot_learn_agent_id` is set (methodology is in that agent's prompt).
+LEARN_SPECIALIST_KICKOFF = (
+    "**Penpot → KB learning pass** — execute now for the **current Penpot file** open in MCP. "
+    "Follow your system instructions end-to-end: inspect the project broadly, write many "
+    "focused `project_kb_record` chunks (`source` `penpot-learned`, tags `penpot` + "
+    "`kb-auto-learn`), use `export-shape` where visuals matter, then close with the required "
+    "summary and `orchestra kb build-index` reminder."
+)
+
+# Short kickoff when `rag.penpot_learn_validate_agent_id` is set.
+VALIDATE_SPECIALIST_KICKOFF = (
+    "**Validate this session's Penpot KB learning** — follow your system instructions. "
+    "Use `project_context_search` for `penpot-learned` / `kb-auto-learn`, compare against "
+    "live Penpot via read tools, and produce the structured audit report. Stay read-only for "
+    "KB writes unless the user explicitly asked to append chunks."
+)
+
+# Director (or generic entry) fallback: full learn instructions inline.
 LEARN_PENPOT_KB_TURN_QUERY = (
     "Penpot project learning pass — build a **detailed, retrieval-friendly knowledge base** "
     "from the **current Penpot file** (whatever is open in Penpot MCP right now).\n\n"
@@ -46,4 +63,21 @@ LEARN_PENPOT_KB_TURN_QUERY = (
     "retrieval.\n\n"
     "Start by reading the current file/page context from Penpot tools, then broaden until "
     "the **whole** project surface is represented in the KB — not only one frame.\n"
+)
+
+# Director fallback for /validate-penpot-learn when no validator agent id is configured.
+VALIDATE_PENPOT_KB_TURN_QUERY = (
+    "**Validate Penpot KB learning for this same chat session.**\n\n"
+    "## Context\n"
+    "A learn pass may have run earlier in this conversation (e.g. via /learn-penpot). "
+    "Treat recent turns as ground truth for what was attempted.\n\n"
+    "## Steps\n"
+    "1. Run **`project_context_search`** (and other search tools if useful) for "
+    "`penpot-learned`, `kb-auto-learn`, and distinctive names from the project.\n"
+    "2. Inspect **live Penpot** with read tools (`get-current-page`, `get-selected-shapes`, "
+    "`export-shape` when needed) and compare to what KB chunks claim.\n\n"
+    "## Report\n"
+    "Produce: **Coverage**, **Gaps**, **Contradictions**, **Chunk quality** (metadata/tags), "
+    "**Recommendations** (e.g. re-run learn, add exports). Cite tool outputs. Do **not** call "
+    "`project_kb_record` unless the user explicitly wants KB fixes written for them.\n"
 )
