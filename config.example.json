@@ -1,0 +1,79 @@
+{
+  "host_profile": "cursor",
+  "models": {
+    "text_model": "gpt-4.1",
+    "image_model": "gpt-image-1",
+    "provider": "host-native"
+  },
+  "penpot_mcp": {
+    "mode": "stdio",
+    "command": "penpot-mcp",
+    "args": [],
+    "url": ""
+  },
+  "retry": {
+    "retries": 2,
+    "timeout_seconds": 8.0
+  },
+  "policy": {
+    "write_mode": "read_only",
+    "max_tool_calls_per_turn": 6
+  },
+  "rag": {
+    "kb_root": "kb",
+    "retrieval": "lexical_only",
+    "allow_kb_writes": false,
+    "kb_write_namespaces": ["project-context"]
+  },
+  "acp_enabled": true,
+  "agent_cli_backend": "cursor",
+  "agent_backend": {
+    "primary": "cursor",
+    "fallbacks": [
+      "codex"
+    ],
+    "strategy": "priority-first",
+    "allow_deterministic_fallback": true,
+    "external_agent_timeout_seconds": 300
+  },
+  "agents": [
+    {
+      "id": "director",
+      "description": "Routes requests to specialist agents.",
+      "system_prompt": "You are the director agent for Penpot tasks.",
+      "allowed_tools": [
+        "penpot_kb_search",
+        "design_styles_search",
+        "project_context_search"
+      ],
+      "can_delegate": true
+    },
+    {
+      "id": "designer",
+      "description": "Specialist for design systems and style guidance.",
+      "system_prompt": "You are a design specialist agent.",
+      "allowed_tools": [
+        "design_styles_search",
+        "project_context_search"
+      ],
+      "can_delegate": true
+    }
+  ],
+  "director_agent_id": "director",
+  "orchestrate_via_director": true,
+  "mission": {
+    "enabled": false,
+    "inject_into_queries": true,
+    "parse_assistant_footer": true,
+    "default_step_templates": [
+      { "id": "plan", "title": "Plan", "description": "Plan the work" },
+      { "id": "implement", "title": "Implement", "description": "Execute in Penpot" },
+      { "id": "verify", "title": "Verify", "description": "Verify outcomes" },
+      { "id": "signoff", "title": "Sign-off", "description": "Close the mission" }
+    ],
+    "max_auto_iterations": 0,
+    "auto_loop_seed_prompt": "Continue the active mission: advance or complete the next pending step.",
+    "require_all_steps_done": true,
+    "max_incomplete_steps_shown": 3
+  }
+}
